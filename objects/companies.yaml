@@ -1,0 +1,9 @@
+object: companies
+primary_key: domain
+fields:
+  name:        { policy: source_wins }
+  industry:    { policy: source_wins }
+  arr:         { policy: source_wins }
+  description: { policy: hubspot_wins }
+  lifecycle:   { policy: most_recent }
+  notes:       { policy: append }
