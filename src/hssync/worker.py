@@ -7,12 +7,11 @@ from .conflict import resolve
 
 
 def _load_object_spec(object_name: str) -> dict:
-    return yaml.safe_load(Path("objects") / f"{object_name}.yaml")
+    return yaml.safe_load((Path("objects") / f"{object_name}.yaml").read_text())
 
 
 def sync_companies_to_hubspot(hs_client: HubSpotClient | None = None) -> dict:
-    """Push every source company to HubSpot, applying conflict policy + idempotency."""
-    spec = _load_object_spec("companies")
+    """Push every source company to HubSpot, skipping rows whose payload hash is unchanged."""
     client = hs_client or HubSpotClient()
     Session = session_factory()
     sent, skipped = 0, 0

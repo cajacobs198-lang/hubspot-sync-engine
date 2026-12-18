@@ -4,18 +4,17 @@ Bidirectional sync between a Postgres source-of-truth and HubSpot custom objects
 
 ## The GTM problem this solves
 
-The second a B2B SaaS company has a product database AND a HubSpot instance, somebody starts writing a sync script. Three months later that script has nine special cases, no audit log, and panics when the same field gets edited on both sides during the sync window. This service is the version of that script you'd actually want in production: explicit conflict policy, change-set hashing for idempotency, retry-with-backoff on rate limits, and a small webhook listener that doesn't lose events when the worker crashes.
+The second a B2B SaaS company has a product database AND a HubSpot instance, somebody starts writing a sync script. Three months later that script has nine special cases, no audit log, and panics when the same field gets edited on both sides during the sync window. This service is the version of that script you'd actually want in production: explicit conflict policy, change-set hashing for idempotency, retry-with-backoff on API errors, and a webhook listener that applies HubSpot edits back to the source table.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
     A[(Postgres<br/>source of truth)] -->|periodic delta| B[Sync worker]
-    B -->|batch upsert| C[HubSpot CRM API]
+    B -->|upsert per company| C[HubSpot CRM API]
     C -->|webhook event| D[/POST /hooks/hubspot/]
-    D --> E[Inbound queue]
-    E --> B
-    B -->|conflict resolution| F[Audit log]
+    D -->|conflict resolution| A
+    D --> F[Audit log]
 ```
 
 ## Quick start
@@ -64,5 +63,13 @@ src/hssync/
 objects/          YAML field-policy definitions
 tests/
 ```
+
+## Known limitations
+
+Tested against the mock client only. Before pointing a real HubSpot portal at it:
+
+- **Upsert by domain.** The client creates a company and falls back to `PATCH ...?idProperty=domain` on a 409. HubSpot only accepts unique-value properties as `idProperty`, and creating a duplicate company doesn't return a 409. A search-then-update flow (or a custom unique property) is needed.
+- **Webhook signature.** The check is HMAC-SHA256 over the raw body. HubSpot's v3 signature also covers the method, URI and timestamp, and is base64-encoded in `X-HubSpot-Signature-v3`.
+- **Inbound events are applied inside the request.** There is no durable queue yet, so an event that fails mid-request is lost unless HubSpot retries it.
 
 MIT.
