@@ -27,5 +27,5 @@ def test_append_lists_dedupes():
 
 def test_append_strings_avoids_duplication():
     r = resolve("notes", "hello\nworld", "hello", "append")
-    # source 'hello' already in hubspot value, should not append
+    # hubspot's 'hello' is already inside the source value, so keep the source value as is
     assert r.chosen == "hello\nworld"

@@ -20,7 +20,11 @@ def _append(a, b):
                 out.append(v)
         return out
     if isinstance(a, str) and isinstance(b, str):
-        return a if b in a else f"{a}\n{b}".strip()
+        if b in a:
+            return a
+        if a in b:
+            return b
+        return f"{a}\n{b}".strip()
     return b if a is None else a
 
 
