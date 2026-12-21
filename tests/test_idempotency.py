@@ -41,3 +41,33 @@ def test_resync_after_change_sends_again():
         s.commit()
     out = sync_companies_to_hubspot()
     assert out["sent"] == 1
+
+
+def test_cutoff_is_inclusive_and_does_not_mark_older_rows_sent():
+    _seed()
+    cutoff = datetime(2025, 1, 1)
+    with session_factory()() as s:
+        s.get(SourceCompany, "stripe.com").updated_at = cutoff
+        s.add(SourceCompany(domain="older.example", properties={}, updated_at=datetime(2024, 12, 31)))
+        s.commit()
+    assert sync_companies_to_hubspot(since=cutoff) == {"sent": 1, "skipped_idempotent": 0, "total": 1}
+    assert sync_companies_to_hubspot() == {"sent": 1, "skipped_idempotent": 1, "total": 2}
+
+
+def test_cli_filters_before_sending():
+    from click.testing import CliRunner
+    from datetime import timedelta
+    from hssync.cli import cli
+
+    _seed()
+    with session_factory()() as s:
+        s.add(SourceCompany(domain="older.example", properties={}, updated_at=datetime.utcnow() - timedelta(hours=2)))
+        s.commit()
+    args = ["sync", "--object", "companies"]
+    runner = CliRunner()
+    for invalid in ("0h", "1", "-2d", "999999999d"):
+        assert runner.invoke(cli, args + ["--since", invalid]).exit_code == 2
+    recent = runner.invoke(cli, args + ["--since", "1h"])
+    assert recent.exit_code == 0 and "'total': 1" in recent.output
+    default = runner.invoke(cli, args)
+    assert default.exit_code == 0 and "'total': 2" in default.output

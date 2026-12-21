@@ -1,10 +1,10 @@
 # hubspot-sync-engine
 
-Bidirectional sync between a Postgres source-of-truth and HubSpot custom objects. Push changes from your warehouse to HubSpot on a cadence, accept change events back from HubSpot via webhooks, resolve conflicts deterministically, and write idempotently so re-runs don't double-create or trample.
+This company sync prototype uses a mock HubSpot client by default. It filters changes by timestamp, suppresses repeat writes and logs how it resolves inbound field conflicts. See [integration limits](#known-limitations) before connecting a portal.
 
 ## The GTM problem this solves
 
-The second a B2B SaaS company has a product database AND a HubSpot instance, somebody starts writing a sync script. Three months later that script has nine special cases, no audit log, and panics when the same field gets edited on both sides during the sync window. This service is the version of that script you'd actually want in production: explicit conflict policy, change-set hashing for idempotency, retry-with-backoff on API errors, and a webhook listener that applies HubSpot edits back to the source table.
+A rep can edit an account while a warehouse sync is running. Each field has a conflict policy so the worker can choose a value and record what it replaced.
 
 ## Architecture
 
@@ -20,12 +20,14 @@ flowchart LR
 ## Quick start
 
 ```bash
-cp .env.example .env  # add HUBSPOT_PRIVATE_APP_TOKEN, or set USE_MOCK_HUBSPOT=true
-docker compose up --build
+cp .env.example .env  # keep USE_MOCK_HUBSPOT=true
+docker compose up --build -d
 
 # Run a one-shot sync of accounts:
 docker compose exec api python -m hssync.cli sync --object companies --since 1h
 ```
+
+The CLI selects rows updated at or after the UTC cutoff. Use positive whole minutes, hours or days, such as `30m`, `1h` or `7d`. The default is `24h`. An empty database returns zero rows. The [sync tests](tests/test_idempotency.py) seed local records and exercise the inclusive boundary, repeated runs and invalid windows. Calling the Python worker without a cutoff scans all rows.
 
 ## Conflict resolution
 

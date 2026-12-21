@@ -10,13 +10,15 @@ def _load_object_spec(object_name: str) -> dict:
     return yaml.safe_load((Path("objects") / f"{object_name}.yaml").read_text())
 
 
-def sync_companies_to_hubspot(hs_client: HubSpotClient | None = None) -> dict:
-    """Push every source company to HubSpot, skipping rows whose payload hash is unchanged."""
+def sync_companies_to_hubspot(hs_client: HubSpotClient | None = None, *, since: datetime | None = None) -> dict:
+    """Sync changed companies at or after the optional UTC cutoff."""
     client = hs_client or HubSpotClient()
     Session = session_factory()
     sent, skipped = 0, 0
     with Session() as s:
-        rows = s.query(SourceCompany).all()
+        rows = s.query(SourceCompany)
+        if since is not None:
+            rows = rows.filter(SourceCompany.updated_at >= since)
         for row in rows:
             payload = {"properties": {**row.properties, "domain": row.domain}}
             h = payload_hash(payload)
