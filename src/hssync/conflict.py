@@ -41,12 +41,11 @@ def resolve(
     if policy == "hubspot_wins":
         return Resolution(field, hubspot_value, policy, source_value)
     if policy == "most_recent":
-        if source_ts and hubspot_ts:
-            chosen = source_value if source_ts >= hubspot_ts else hubspot_value
-        else:
-            chosen = source_value if source_ts else hubspot_value
-        overwrote = hubspot_value if chosen == source_value else source_value
-        return Resolution(field, chosen, policy, overwrote)
+        # A tie or missing timestamp is insufficient evidence to displace a known value.
+        newer = source_ts is not None and hubspot_ts is not None and hubspot_ts > source_ts
+        if source_value is None or newer:
+            return Resolution(field, hubspot_value, policy, source_value)
+        return Resolution(field, source_value, policy, hubspot_value)
     if policy == "append":
         return Resolution(field, _append(hubspot_value, source_value), policy, None)
     raise ValueError(f"unknown policy {policy!r}")

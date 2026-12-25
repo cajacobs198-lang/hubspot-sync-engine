@@ -15,6 +15,15 @@ class SourceCompany(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime)
 
 
+class FieldClock(Base):
+    """Event time of a field, independent of when this worker wrote the row."""
+    __tablename__ = "field_clocks"
+    domain: Mapped[str] = mapped_column(String(256), primary_key=True)
+    field: Mapped[str] = mapped_column(String(128), primary_key=True)
+    value: Mapped[object] = mapped_column(JSON)
+    changed_at: Mapped[datetime] = mapped_column(DateTime)
+
+
 class DedupeState(Base):
     __tablename__ = "dedupe_state"
     object_key: Mapped[str] = mapped_column(String(512), primary_key=True)

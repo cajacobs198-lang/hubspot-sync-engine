@@ -46,21 +46,36 @@ fields:
   notes:       { policy: append }         # union of both, deduped
 ```
 
-The four policies (`source_wins`, `hubspot_wins`, `most_recent`, `append`) cover every real-world case I've encountered. The audit log records which policy fired and what was overwritten so RevOps can reverse-engineer surprises.
+### What happens when webhooks arrive out of order?
+
+The prototype accepts normalized company events with the domain as the row key. For example, a delayed notification arrives after the company has become a customer.
+
+```json
+{
+  "occurredAt": "2026-11-01T12:00:00Z",
+  "properties": {"domain": "example.com", "lifecycle": "lead"}
+}
+```
+
+If the source says customer as of November 2, the worker keeps customer and logs the decision. An update from November 3 can change the lifecycle. The [SQLite tests](tests/test_inbound.py) exercise both arrival orders, stale replays and unrelated edits.
+
+- Supply `occurredAt` as integer Unix milliseconds or an ISO 8601 timestamp with a UTC offset. Ties, missing times and invalid times preserve the existing value. An empty field can be filled without a timestamp.
+- Each `most_recent` field has a separate event time in `field_clocks`. The worker uses the source row's UTC `updated_at` for preexisting values and detected local edits. Undated first observations use receipt time. Source writers must update `updated_at` with local edits.
+- A later unrelated webhook does not move the lifecycle clock. A replay that leaves the row unchanged does not advance the outbound sync cutoff. The audit log still records the decision.
 
 ## Idempotency
 
-Every outbound write includes a `dedupe_hash` derived from `(object_id, payload_hash)`. The worker stores the last hash it sent per object; if the next batch produces the same hash, the call is skipped. This makes "run it again, it's safe" actually true.
+The worker hashes each outbound payload and stores the last successful hash per domain. A repeat run skips unchanged payloads. A crash between the external write and the local commit can still cause a repeat call.
 
 ## Layout
 
 ```
 src/hssync/
   api.py          FastAPI: webhook receiver + admin endpoints
-  worker.py       APScheduler-driven outbound + inbound sync
+  worker.py       Outbound sync and inbound event handling
   hubspot.py      HubSpot client wrapper (rate-limit aware)
   conflict.py     Field-policy resolver
-  models.py       SQLAlchemy: source rows + audit + dedupe state
+  models.py       SQLAlchemy: source rows, field clocks, audit and dedupe state
   config.py
 objects/          YAML field-policy definitions
 tests/
@@ -70,6 +85,7 @@ tests/
 
 Tested against the mock client only. Before pointing a real HubSpot portal at it:
 
+- **Event shape.** A live adapter must resolve native property notifications to the domain and properties shown above.
 - **Upsert by domain.** The client creates a company and falls back to `PATCH ...?idProperty=domain` on a 409. HubSpot only accepts unique-value properties as `idProperty`, and creating a duplicate company doesn't return a 409. A search-then-update flow (or a custom unique property) is needed.
 - **Webhook signature.** The check is HMAC-SHA256 over the raw body. HubSpot's v3 signature also covers the method, URI and timestamp, and is base64-encoded in `X-HubSpot-Signature-v3`.
 - **Inbound events are applied inside the request.** There is no durable queue yet, so an event that fails mid-request is lost unless HubSpot retries it.
